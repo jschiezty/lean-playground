@@ -1,0 +1,51 @@
+name: Check Lean examples
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install Elan
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh | sh -s -- -y --default-toolchain none --no-modify-path
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Fetch the compiled Mathlib modules for the examples
+        run: lake exe cache get Mathlib.Data.Nat.Basic Mathlib.NumberTheory.LSeries.Nonvanishing
+      - name: Build the finished examples
+        run: lake build
+      - name: Read the examples
+        shell: bash
+        run: |
+          lean --version
+          lake env lean ex/True.lean
+          lake env lean ex/Comm.lean
+          lake env lean ex/RH.lean
+          lake env lean ex/Lists.lean
+          lake env lean ex/Reduction.lean
+          lake env lean ex/FalseSorry.lean 2>&1 | tee "$RUNNER_TEMP/false-sorry.log"
+          grep -Fq sorryAx "$RUNNER_TEMP/false-sorry.log"
+          if lake env lean ex/FalseRfl.lean; then
+            echo "Lean unexpectedly accepted the false rfl example."
+            exit 1
+          fi
+          lake env lean ex/Sorry.lean 2>&1 | tee "$RUNNER_TEMP/unfinished.log"
+          grep -Fq 'declaration uses' "$RUNNER_TEMP/unfinished.log"
+          grep -Fq 'sorryAx' "$RUNNER_TEMP/unfinished.log"
+          if lake env lean ex/False.lean > "$RUNNER_TEMP/false.log" 2>&1; then
+            echo "Lean unexpectedly accepted the false example."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/false.log"
+          grep -Fq 'is false' "$RUNNER_TEMP/false.log"
+      - name: Record the interactive examples with the pinned checker
+        run: python3 scripts/record.py recordings.json
+      - name: Save the checker recordings
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-recordings
+          path: recordings.json
+          if-no-files-found: error

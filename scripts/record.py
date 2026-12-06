@@ -1,0 +1,67 @@
+"""Run the walkthrough variants with the project's pinned checker and capture its output."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def source(name):
+    text = (ROOT / "ex" / (name + ".lean")).read_text()
+    # Make the example a standalone editor buffer instead of a public Lake module.
+    text = re.sub(r"^module\n|^public |^--[^\n]*\n|^/\-![^\n]*\-/\n", "", text, flags=re.M)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def record(work, name, code, theorem, expected_exit, expected_axioms):
+    file = work / (name + ".lean")
+    file.write_text(code + "\n")
+    process = subprocess.run(["lake", "env", "lean", str(file)], cwd=ROOT, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # Remove only the temporary file location. Preserve the diagnostic verbatim.
+    output = re.sub(r"^.*?" + re.escape(file.name) + r":\d+:\d+: ", "", process.stdout, flags=re.M).strip()
+    if process.returncode != expected_exit:
+        raise RuntimeError(f"{name} exited {process.returncode}: {output}")
+    axioms = None
+    if expected_exit == 0:
+        report = re.search(rf"^'{theorem}' depends on axioms: \[([^\]]+)\]$", output, re.M)
+        if report:
+            axioms = report[1].split(", ")
+        elif f"'{theorem}' does not depend on any axioms" in output:
+            axioms = []
+        if axioms != expected_axioms or (("warning:" in output) != ("sorryAx" in expected_axioms)):
+            raise RuntimeError(f"Unexpected axiom report or warning for {name}: {output}")
+    elif "is false" not in output:
+        raise RuntimeError(f"Missing rejection for {name}: {output}")
+    return dict(code=code, output=output, theorem=theorem, exit=process.returncode, axioms=axioms)
+
+
+def main():
+    version = subprocess.check_output(["lake", "env", "lean", "--version"], cwd=ROOT, text=True).strip()
+    if not version.startswith("Lean (version 4.36.0,"):
+        raise RuntimeError(version)
+    entries = {}
+    with TemporaryDirectory() as directory:
+        work = Path(directory)
+        entries["comm"] = record(work, "Comm", source("Comm"), "add_swap", 0, [])
+        for value in (5, 4, 6):
+            code = source("False").replace("two_plus_two_is_five", "sum_check").replace("= 5", f"= {value}")
+            if value == 4:
+                code += "\n\n#print axioms sum_check"
+            entries[f"sum{value}"] = record(work, f"Sum{value}", code, "sum_check",
+                                            0 if value == 4 else 1, [] if value == 4 else None)
+        hole = source("Sorry")
+        entries["sorry"] = record(work, "Sorry", hole, "looks_done", 0, ["sorryAx"])
+        entries["exact"] = record(work, "Exact", hole.replace("  sorry\n", "  exact Nat.add_comm a b\n"),
+                                  "looks_done", 0, [])
+        entries["zeta"] = record(work, "RH", source("RH"), "riemannZeta_ne_zero_of_one_le_re", 0,
+                                 ["propext", "Classical.choice", "Quot.sound"])
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "recordings.json"
+    target.write_text(json.dumps(dict(lean="4.36.0", examples=entries), indent=2, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()
