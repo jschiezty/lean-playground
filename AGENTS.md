@@ -31,7 +31,7 @@ Run `python3 scripts/record.py recordings.json` from this checkout. It runs the 
 ## Clone this and have your agent teach you
 
 ```text
-Teach me Lean using the examples in this README. Assume I can use a
+Teach me Lean using the examples in this file. Assume I can use a
 terminal and have never read a proof script. Use the pinned toolchain.
 Make edits in a temporary copy so I can keep my original files.
 

@@ -41,6 +41,22 @@ def record(work, name, code, theorem, expected_exit, expected_axioms):
     return dict(code=code, output=output, theorem=theorem, exit=process.returncode, axioms=axioms)
 
 
+def command_outputs(path):
+    """Map #check and #print lines to their own Lean information messages."""
+    lines = path.read_text().splitlines()
+    commands = {i + 1: [] for i, line in enumerate(lines) if line.startswith(("#check ", "#print "))}
+    result = subprocess.run(["lake", "env", "lean", "--json", str(path)], cwd=ROOT,
+                            text=True, capture_output=True, check=True)
+    for raw in result.stdout.splitlines():
+        message = json.loads(raw)
+        line = message["pos"]["line"]
+        if line in commands and message["severity"] == "information":
+            commands[line].append(message["data"])
+    if any(not messages for messages in commands.values()):
+        raise RuntimeError(f"Missing command output for {path.name}: {result.stdout}")
+    return {str(line): "\n".join(messages) for line, messages in commands.items()}
+
+
 def main():
     version = subprocess.check_output(["lake", "env", "lean", "--version"], cwd=ROOT, text=True).strip()
     if not version.startswith("Lean (version 4.36.0,"):
@@ -64,6 +80,8 @@ def main():
         proof_files = {"comm": work / "Comm.lean", "sorry": work / "Sorry.lean", "exact": work / "Exact.lean"}
         for key, goals in line_goals(ROOT, proof_files).items():
             entries[key]["lineGoals"] = goals
+        for key, path in {**proof_files, "zeta": work / "RH.lean"}.items():
+            entries[key]["commandOutputs"] = command_outputs(path)
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "recordings.json"
     target.write_text(json.dumps(dict(lean="4.36.0", examples=entries), indent=2, ensure_ascii=False) + "\n")
 

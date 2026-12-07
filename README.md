@@ -38,7 +38,7 @@ The [pinned definition in Mathlib](https://github.com/leanprover-community/mathl
 Paste this prompt into your coding agent from the project directory.
 
 ```text
-Teach me Lean using the examples in this README. Assume I can use a
+Teach me Lean using the examples in this file. Assume I can use a
 terminal and have never read a proof script. Use the pinned toolchain.
 Make edits in a temporary copy so I can keep my original files.
 
