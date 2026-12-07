@@ -6,6 +6,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from line_goals import line_goals
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -44,7 +46,7 @@ def main():
     if not version.startswith("Lean (version 4.36.0,"):
         raise RuntimeError(version)
     entries = {}
-    with TemporaryDirectory() as directory:
+    with TemporaryDirectory(dir=ROOT, prefix="lean_record_") as directory:
         work = Path(directory)
         entries["comm"] = record(work, "Comm", source("Comm"), "add_swap", 0, [])
         for value in (5, 4, 6):
@@ -59,6 +61,9 @@ def main():
                                   "looks_done", 0, [])
         entries["zeta"] = record(work, "RH", source("RH"), "riemannZeta_ne_zero_of_one_le_re", 0,
                                  ["propext", "Classical.choice", "Quot.sound"])
+        proof_files = {"comm": work / "Comm.lean", "sorry": work / "Sorry.lean", "exact": work / "Exact.lean"}
+        for key, goals in line_goals(ROOT, proof_files).items():
+            entries[key]["lineGoals"] = goals
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "recordings.json"
     target.write_text(json.dumps(dict(lean="4.36.0", examples=entries), indent=2, ensure_ascii=False) + "\n")
 
